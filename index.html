@@ -1,0 +1,152 @@
+import React, { useState, useRef, useEffect } from 'react';
+import './App.css';
+
+function App() {
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const [isDetecting, setIsDetecting] = useState(false);
+  const [result, setResult] = useState(null);
+  const [stats, setStats] = useState({ total: 0, live: 0, spoof: 0 });
+  const [stream, setStream] = useState(null);
+
+  const startCamera = async () => {
+    try {
+      const mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480 }
+      });
+      videoRef.current.srcObject = mediaStream;
+      setStream(mediaStream);
+      setIsDetecting(true);
+    } catch (error) {
+      console.error('Error accessing camera:', error);
+      alert('Could not access camera. Please grant permission.');
+    }
+  };
+
+  const stopCamera = () => {
+    if (stream) {
+      stream.getTracks().forEach(track => track.stop());
+      setStream(null);
+    }
+    setIsDetecting(false);
+    setResult(null);
+  };
+
+  const captureAndDetect = async () => {
+    const canvas = canvasRef.current;
+    const video = videoRef.current;
+    
+    if (!video || !canvas) return;
+    
+    const ctx = canvas.getContext('2d');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0);
+    
+    const imageData = canvas.toDataURL('image/jpeg');
+    
+    try {
+      const response = await fetch('http://localhost:5000/api/detect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: imageData })
+      });
+      
+      const data = await response.json();
+      setResult(data);
+      
+      // Update stats
+      const statsResponse = await fetch('http://localhost:5000/api/stats');
+      const statsData = await statsResponse.json();
+      setStats({
+        total: statsData.total_detections,
+        live: statsData.live_detections,
+        spoof: statsData.spoof_detections
+      });
+    } catch (error) {
+      console.error('Detection error:', error);
+    }
+  };
+
+  useEffect(() => {
+    let interval;
+    if (isDetecting) {
+      interval = setInterval(captureAndDetect, 2000);
+    }
+    return () => clearInterval(interval);
+  }, [isDetecting]);
+
+  return (
+    <div className="App">
+      <header>
+        <h1>🔐 AI Biometric Spoof Detection</h1>
+        <p>Real-time liveness detection powered by deep learning</p>
+      </header>
+
+      <div className="container">
+        <div className="video-section">
+          <div className="video-container">
+            <video ref={videoRef} autoPlay playsInline />
+            <canvas ref={canvasRef} style={{ display: 'none' }} />
+            
+            {result && (
+              <div className={`result-overlay ${result.is_live ? 'live' : 'spoof'}`}>
+                <div className="result-badge">
+                  {result.is_live ? '✓ LIVE' : '⚠ SPOOF'}
+                </div>
+                <div className="confidence">
+                  Confidence: {(result.confidence * 100).toFixed(1)}%
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="controls">
+            {!isDetecting ? (
+              <button onClick={startCamera} className="btn btn-primary">
+                Start Detection
+              </button>
+            ) : (
+              <button onClick={stopCamera} className="btn btn-secondary">
+                Stop Detection
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="info-section">
+          <div className="stats-card">
+            <h3>Detection Statistics</h3>
+            <div className="stats-grid">
+              <div className="stat">
+                <div className="stat-value">{stats.total}</div>
+                <div className="stat-label">Total Scans</div>
+              </div>
+              <div className="stat">
+                <div className="stat-value">{stats.live}</div>
+                <div className="stat-label">Live Detected</div>
+              </div>
+              <div className="stat">
+                <div className="stat-value">{stats.spoof}</div>
+                <div className="stat-label">Spoofs Blocked</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="features-card">
+            <h3>Detection Features</h3>
+            <ul>
+              <li>✓ CNN-based Deep Learning</li>
+              <li>✓ LBP Texture Analysis</li>
+              <li>✓ Color Moment Analysis</li>
+              <li>✓ Real-time Processing</li>
+              <li>✓ Multi-layer Verification</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default App;
